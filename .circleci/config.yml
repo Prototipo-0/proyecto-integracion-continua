@@ -177,3 +177,43 @@ workflows:
       - construir-imagen:
           requires:
             - integracion
+
+      - publicar-ghcr:
+          requires:
+            - construir-imagen
+          filters:
+            branches:
+              only: main
+
+  publicar-ghcr:
+    docker:
+      - image: cimg/base:current
+
+    working_directory: ~/proyecto-integracion-continua
+
+    steps:
+      - checkout
+
+      - setup_remote_docker
+
+      - run:
+          name: Autenticar en GitHub Container Registry
+          command: |
+            echo "$GHCR_TOKEN" | docker login ghcr.io \
+              -u "$GHCR_USER" \
+              --password-stdin
+
+      - run:
+          name: Construir y publicar imagen en GHCR
+          command: |
+            IMAGE="ghcr.io/prototipo-0/proyecto-integracion-continua"
+
+            docker build \
+              -t "$IMAGE:latest" \
+              -t "$IMAGE:$CIRCLE_SHA1" \
+              ./app
+
+            docker push "$IMAGE:latest"
+            docker push "$IMAGE:$CIRCLE_SHA1"
+
+            echo "Imagen publicada correctamente en GHCR"
