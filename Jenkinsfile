@@ -191,6 +191,57 @@ pipeline {
                 '''
             }
         }
+
+
+        stage('Publicar imagen en GHCR') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'ghcr-credentials',
+                        usernameVariable: 'GHCR_USER',
+                        passwordVariable: 'GHCR_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        set +x
+
+                        IMAGE="ghcr.io/prototipo-0/proyecto-integracion-continua"
+
+                        # Usar configuracion temporal para las credenciales
+                        export DOCKER_CONFIG=$(mktemp -d)
+
+                        cleanup() {
+                            docker logout ghcr.io >/dev/null 2>&1 || true
+                            rm -rf "$DOCKER_CONFIG"
+                        }
+
+                        trap cleanup EXIT
+
+                        # Autenticacion en GitHub Container Registry
+                        echo "$GHCR_TOKEN" | docker login ghcr.io \
+                            -u "$GHCR_USER" \
+                            --password-stdin
+
+                        # Etiquetar la imagen construida
+                        docker tag \
+                            proyecto-integracion-continua-app:${BUILD_NUMBER} \
+                            "$IMAGE:${BUILD_NUMBER}"
+
+                        docker tag \
+                            proyecto-integracion-continua-app:${BUILD_NUMBER} \
+                            "$IMAGE:latest"
+
+                        # Publicar ambas etiquetas
+                        docker push "$IMAGE:${BUILD_NUMBER}"
+                        docker push "$IMAGE:latest"
+
+                        echo "Imagen publicada correctamente en GHCR"
+                    '''
+                }
+            }
+        }
+
     }
 
     post {
