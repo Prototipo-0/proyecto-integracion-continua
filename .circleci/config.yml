@@ -2,6 +2,9 @@
 version: 2.1
 
 jobs:
+  # ==================================================
+  # 1. PRUEBAS UNITARIAS
+  # ==================================================
   pruebas-unitarias:
     docker:
       - image: cimg/python:3.12
@@ -23,6 +26,9 @@ jobs:
             export PYTHONPATH=.
             pytest app/tests/ -v
 
+  # ==================================================
+  # 2. INTEGRACION FLASK Y POSTGRESQL
+  # ==================================================
   integracion:
     docker:
       - image: cimg/python:3.12
@@ -144,6 +150,9 @@ jobs:
             cat flask.log || true
           when: on_fail
 
+  # ==================================================
+  # 3. CONSTRUCCION DE IMAGEN DOCKER
+  # ==================================================
   construir-imagen:
     docker:
       - image: cimg/base:current
@@ -153,8 +162,7 @@ jobs:
     steps:
       - checkout
 
-      - setup_remote_docker:
-          docker_layer_caching: true
+      - setup_remote_docker
 
       - run:
           name: Construir imagen Flask
@@ -163,6 +171,51 @@ jobs:
               -t proyecto-integracion-continua-app:latest \
               ./app
 
+  # ==================================================
+  # 4. PUBLICACION DE IMAGEN EN GHCR
+  # ==================================================
+  publicar-ghcr:
+    docker:
+      - image: cimg/base:current
+
+    working_directory: ~/proyecto-integracion-continua
+
+    steps:
+      - checkout
+
+      - setup_remote_docker
+
+      - run:
+          name: Autenticar en GitHub Container Registry
+          command: |
+            set +x
+
+            echo "$GHCR_TOKEN" | docker login ghcr.io \
+              -u "$GHCR_USER" \
+              --password-stdin
+
+      - run:
+          name: Construir y publicar imagen en GHCR
+          command: |
+            set -eu
+
+            IMAGE="ghcr.io/prototipo-0/proyecto-integracion-continua"
+
+            docker build \
+              -t "$IMAGE:latest" \
+              -t "$IMAGE:$CIRCLE_SHA1" \
+              ./app
+
+            docker push "$IMAGE:latest"
+            docker push "$IMAGE:$CIRCLE_SHA1"
+
+            docker logout ghcr.io
+
+            echo "Imagen publicada correctamente en GHCR"
+
+# ==================================================
+# WORKFLOW: ORQUESTACION DE LOS TRABAJOS
+# ==================================================
 workflows:
   version: 2
 
@@ -184,36 +237,3 @@ workflows:
           filters:
             branches:
               only: main
-
-  publicar-ghcr:
-    docker:
-      - image: cimg/base:current
-
-    working_directory: ~/proyecto-integracion-continua
-
-    steps:
-      - checkout
-
-      - setup_remote_docker
-
-      - run:
-          name: Autenticar en GitHub Container Registry
-          command: |
-            echo "$GHCR_TOKEN" | docker login ghcr.io \
-              -u "$GHCR_USER" \
-              --password-stdin
-
-      - run:
-          name: Construir y publicar imagen en GHCR
-          command: |
-            IMAGE="ghcr.io/prototipo-0/proyecto-integracion-continua"
-
-            docker build \
-              -t "$IMAGE:latest" \
-              -t "$IMAGE:$CIRCLE_SHA1" \
-              ./app
-
-            docker push "$IMAGE:latest"
-            docker push "$IMAGE:$CIRCLE_SHA1"
-
-            echo "Imagen publicada correctamente en GHCR"
