@@ -155,5 +155,31 @@ Las credenciales y variables de entorno locales se almacenan en .env, archivo ex
 
 El archivo .env.example proporciona una plantilla de configuración sin incluir las credenciales reales. También se utiliza .dockerignore para excluir archivos innecesarios durante la construcción de la imagen Docker.
 
-## Validacion de integracion continua
-El proyecto utiliza Jenkins para automatizar la validacion y construccion de la aplicacion.
+## Integración continua
+
+El proyecto utiliza Jenkins y GitHub Actions para automatizar la validación y construcción de la aplicación.
+
+### Jenkins
+
+Jenkins ejecuta un pipeline que contempla:
+
+- Validación de la estructura del proyecto.
+- Ejecución de pruebas unitarias con pytest.
+- Prueba de integración real entre Flask y PostgreSQL.
+- Construcción de la imagen Docker.
+- Publicación de imágenes en GitHub Container Registry (GHCR).
+
+### GitHub Actions
+
+GitHub Actions automatiza el proceso de integración continua mediante el workflow:
+
+`.github/workflows/docker-build.yml`
+
+El flujo contempla:
+
+- Ejecución de pruebas unitarias.
+- Integración entre Flask y PostgreSQL.
+- Construcción de la imagen Docker.
+- Publicación de imágenes en GHCR cuando los cambios se integran en la rama `main`.
+
+Ambas herramientas permiten validar los cambios y mantener un proceso automatizado de integración continua.
