@@ -1,0 +1,179 @@
+
+version: 2.1
+
+jobs:
+  pruebas-unitarias:
+    docker:
+      - image: cimg/python:3.12
+
+    working_directory: ~/proyecto-integracion-continua
+
+    steps:
+      - checkout
+
+      - run:
+          name: Instalar dependencias
+          command: |
+            python -m pip install --upgrade pip
+            pip install -r app/requirements.txt
+
+      - run:
+          name: Ejecutar pruebas unitarias
+          command: |
+            export PYTHONPATH=.
+            pytest app/tests/ -v
+
+  integracion:
+    docker:
+      - image: cimg/python:3.12
+
+      - image: cimg/postgres:16.0
+        environment:
+          POSTGRES_DB: ci_db
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_test_password
+
+    working_directory: ~/proyecto-integracion-continua
+
+    steps:
+      - checkout
+
+      - run:
+          name: Instalar cliente PostgreSQL
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client curl
+
+      - run:
+          name: Esperar disponibilidad de PostgreSQL
+          command: |
+            READY=false
+
+            for i in $(seq 1 30); do
+              if pg_isready -h 127.0.0.1 -p 5432 -U ci_user -d ci_db; then
+                READY=true
+                break
+              fi
+              sleep 2
+            done
+
+            if [ "$READY" != "true" ]; then
+              echo "PostgreSQL no alcanzo estado saludable"
+              exit 1
+            fi
+
+      - run:
+          name: Instalar dependencias Python
+          command: |
+            python -m pip install --upgrade pip
+            pip install -r app/requirements.txt
+
+      - run:
+          name: Inicializar base de datos
+          command: |
+            PGPASSWORD=ci_test_password psql \
+              -h 127.0.0.1 \
+              -U ci_user \
+              -d ci_db \
+              -f database/init.sql
+
+      - run:
+          name: Iniciar Flask
+          command: |
+            export DB_HOST=127.0.0.1
+            export DB_NAME=ci_db
+            export DB_USER=ci_user
+            export DB_PASSWORD=ci_test_password
+            export DB_PORT=5432
+            export ENABLE_DIAGNOSTIC_ENDPOINT=true
+            export SECRET_KEY=ci_test_secret
+            export PYTHONPATH=.
+
+            python -c "from app import create_app; create_app().run(host='0.0.0.0', port=5000)" > flask.log 2>&1 &
+            echo $! > flask.pid
+
+      - run:
+          name: Validar integracion Flask PostgreSQL
+          command: |
+            READY=false
+
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:5000/login > /dev/null; then
+                READY=true
+                break
+              fi
+              sleep 2
+            done
+
+            if [ "$READY" != "true" ]; then
+              echo "Flask no esta disponible"
+              cat flask.log
+              exit 1
+            fi
+
+            curl -fsS \
+              -X POST \
+              http://127.0.0.1:5000/api/pruebas \
+              -H "Content-Type: application/json" \
+              -d '{"descripcion":"CircleCI integration test"}' \
+              -o response.json
+
+            cat response.json
+
+            grep -q '"estado":"correcto"' response.json
+
+      - run:
+          name: Verificar registro en PostgreSQL
+          command: |
+            RESULT=$(PGPASSWORD=ci_test_password psql \
+              -h 127.0.0.1 \
+              -U ci_user \
+              -d ci_db \
+              -tAc "SELECT descripcion FROM pruebas WHERE descripcion = 'CircleCI integration test' LIMIT 1")
+
+            if [ "$RESULT" != "CircleCI integration test" ]; then
+              echo "No se encontro el registro en PostgreSQL"
+              exit 1
+            fi
+
+            echo "Registro verificado correctamente en PostgreSQL"
+
+      - run:
+          name: Mostrar logs si falla Flask
+          command: |
+            cat flask.log || true
+          when: on_fail
+
+  construir-imagen:
+    docker:
+      - image: cimg/base:current
+
+    working_directory: ~/proyecto-integracion-continua
+
+    steps:
+      - checkout
+
+      - setup_remote_docker:
+          docker_layer_caching: true
+
+      - run:
+          name: Construir imagen Flask
+          command: |
+            docker build \
+              -t proyecto-integracion-continua-app:latest \
+              ./app
+
+workflows:
+  version: 2
+
+  integracion-continua:
+    jobs:
+      - pruebas-unitarias
+
+      - integracion:
+          requires:
+            - pruebas-unitarias
+
+      - construir-imagen:
+          requires:
+            - integracion
