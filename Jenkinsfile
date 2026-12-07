@@ -6,6 +6,11 @@ pipeline {
         timestamps()
     }
 
+    // Revisar cambios en el repositorio GitHub cada cinco minutos
+    triggers {
+        pollSCM('H/5 * * * *')
+    }
+
     stages {
         stage('Verificar Docker') {
             steps {
