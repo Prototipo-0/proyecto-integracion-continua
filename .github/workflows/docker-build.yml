@@ -1,0 +1,177 @@
+
+name: GitHub Actions - CI
+
+on:
+  push:
+    branches:
+      - feature/it-service-desk
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  pruebas-unitarias:
+    name: Pruebas unitarias Flask
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements.txt
+
+      - name: Ejecutar pruebas unitarias
+        env:
+          PYTHONPATH: .
+        run: |
+          pytest app/tests/ -v
+
+  integracion:
+    name: Integracion Flask y PostgreSQL
+    runs-on: ubuntu-latest
+    needs: pruebas-unitarias
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ci_db
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d ci_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements.txt
+
+      - name: Inicializar base de datos
+        env:
+          PGPASSWORD: ci_test_password
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql -h 127.0.0.1 -U ci_user -d ci_db -f database/init.sql
+
+      - name: Iniciar Flask
+        env:
+          DB_HOST: 127.0.0.1
+          DB_NAME: ci_db
+          DB_USER: ci_user
+          DB_PASSWORD: ci_test_password
+          DB_PORT: 5432
+          ENABLE_DIAGNOSTIC_ENDPOINT: "true"
+          SECRET_KEY: ci_test_secret
+          PYTHONPATH: .
+        run: |
+          nohup python -c "from app import create_app; create_app().run(host='0.0.0.0', port=5000)" > flask.log 2>&1 &
+
+      - name: Validar integracion Flask PostgreSQL
+        run: |
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:5000/login > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS -X POST http://127.0.0.1:5000/api/pruebas \
+            -H "Content-Type: application/json" \
+            -d '{"descripcion":"GitHub Actions integration test"}' \
+            -o response.json
+
+          cat response.json
+
+          grep -q '"estado":"correcto"' response.json
+
+      - name: Verificar registro en PostgreSQL
+        env:
+          PGPASSWORD: ci_test_password
+        run: |
+          RESULT=$(psql -h 127.0.0.1 -U ci_user -d ci_db -tAc \
+            "SELECT descripcion FROM pruebas WHERE descripcion = 'GitHub Actions integration test' LIMIT 1")
+
+          test "$RESULT" = "GitHub Actions integration test"
+
+          echo "Registro verificado correctamente en PostgreSQL"
+
+      - name: Mostrar logs si falla Flask
+        if: failure()
+        run: cat flask.log || true
+
+  construir-imagen:
+    name: Construir imagen Docker Flask
+    runs-on: ubuntu-latest
+    needs: integracion
+
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Construir imagen Flask
+        uses: docker/build-push-action@v7
+        with:
+          context: ./app
+          push: false
+          tags: proyecto-integracion-continua-app:latest
+
+  publicar-ghcr:
+    name: Publicar imagen en GHCR
+    runs-on: ubuntu-latest
+    needs: construir-imagen
+
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Descargar codigo del repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Iniciar sesion en GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir y publicar imagen Flask
+        uses: docker/build-push-action@v7
+        with:
+          context: ./app
+          push: true
+          tags: |
+            ghcr.io/prototipo-0/proyecto-integracion-continua:latest
+            ghcr.io/prototipo-0/proyecto-integracion-continua:${{ github.sha }}
