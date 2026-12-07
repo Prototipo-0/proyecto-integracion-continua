@@ -158,7 +158,7 @@ pipeline {
                         -X POST \
                         "http://${APP_CONTAINER}:5000/api/pruebas" \
                         -H "Content-Type: application/json" \
-                        -d "{\"descripcion\":\"${DESCRIPTION}\"}")
+                        -d '{"descripcion":"'"$DESCRIPTION"'"}')
 
                     echo "Respuesta de Flask:"
                     echo "$RESPONSE"
