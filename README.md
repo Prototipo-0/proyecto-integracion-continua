@@ -154,3 +154,6 @@ El flujo de trabajo se encuentra en:
 Las credenciales y variables de entorno locales se almacenan en .env, archivo excluido del repositorio mediante .gitignore.
 
 El archivo .env.example proporciona una plantilla de configuración sin incluir las credenciales reales. También se utiliza .dockerignore para excluir archivos innecesarios durante la construcción de la imagen Docker.
+
+## Validacion de integracion continua
+El proyecto utiliza Jenkins para automatizar la validacion y construccion de la aplicacion.
