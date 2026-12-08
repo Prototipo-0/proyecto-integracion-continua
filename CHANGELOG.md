@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Integración continua
+- Se documenta la validación automática del pipeline de Jenkins mediante consultas periódicas al repositorio GitHub.
+- Se verifica la ejecución de pruebas unitarias, integración Flask-PostgreSQL y publicación de imágenes Docker en GitHub Container Registry (GHCR).
 
 # CHANGELOG
 
