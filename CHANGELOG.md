@@ -64,3 +64,9 @@ Versión inicial del proyecto, correspondiente a la primera entrega.
 - v1.0.0: versión consolidada de la plataforma de integración continua.
 
 El historial detallado de modificaciones puede consultarse en los commits del repositorio GitHub.
+
+## Validación de integración continua
+
+- Se realiza una prueba de actualización documental
+  para validar la ejecución de Jenkins, GitHub Actions
+  y CircleCI después de integrar cambios en main.
